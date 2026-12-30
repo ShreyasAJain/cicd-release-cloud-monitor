@@ -1,0 +1,7 @@
+services:
+  monitor:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DAILY_BUDGET_USD: "10.0"

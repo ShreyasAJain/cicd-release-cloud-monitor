@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CI/CD Release &amp; Cloud Monitor</title>
+  <style>
+    :root { --bg:#090d16; --card:#111827; --border:#1f2937; --text:#f3f4f6; --muted:#9ca3af; --accent:#22d3ee; --ok:#34d399; --warn:#fbbf24; --crit:#f87171; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+    main { max-width:1100px; margin:0 auto; padding:1.5rem; }
+    h1 { margin:0 0 0.25rem; font-size:1.35rem; }
+    .sub { color:var(--muted); margin-bottom:1.25rem; font-size:0.88rem; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:1rem; margin-bottom:1.25rem; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:1rem; }
+    .label { color:var(--muted); font-size:0.78rem; text-transform:uppercase; }
+    .val { font-size:1.75rem; font-weight:700; margin-top:0.25rem; }
+    .two { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1.25rem; }
+    @media (max-width:800px) { .two { grid-template-columns:1fr; } }
+    input, select, button { padding:0.5rem 0.65rem; border-radius:6px; border:1px solid var(--border); background:#0f172a; color:var(--text); }
+    button { background:var(--accent); color:#042029; font-weight:600; cursor:pointer; border:none; }
+    form { display:grid; gap:0.5rem; }
+    table { width:100%; border-collapse:collapse; font-size:0.88rem; }
+    th, td { text-align:left; padding:0.5rem; border-bottom:1px solid var(--border); }
+    .pill { padding:0.18rem 0.5rem; border-radius:999px; font-size:0.75rem; font-weight:600; }
+    .ok, .deployed { background:#064e3b; color:var(--ok); }
+    .warning, .pending { background:#78350f; color:var(--warn); }
+    .critical, .failed { background:#7f1d1d; color:var(--crit); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Automated CI/CD Release &amp; Cloud Monitor</h1>
+    <div class="sub">FastAPI · pytest · Trivy · GitHub Actions · AWS ECR/ECS/IAM · CloudWatch Alerts</div>
+
+    <div class="grid">
+      <div class="card"><div class="label">Total Releases</div><div class="val" id="total">0</div></div>
+      <div class="card"><div class="label">Deployed</div><div class="val" id="deployed">0</div></div>
+      <div class="card"><div class="label">Critical Alerts</div><div class="val" id="crit">0</div></div>
+      <div class="card"><div class="label">Latest Daily Spend</div><div class="val" id="cost">$0.00</div></div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <h3 style="margin-top:0">Log Release Task</h3>
+        <form id="taskForm">
+          <input id="tTitle" placeholder="Release title (e.g. Deploy auth fix)" required />
+          <input id="tService" placeholder="Service name (e.g. api-gateway)" required />
+          <input id="tVersion" value="v1.0.0" required />
+          <select id="tEnv"><option value="staging">staging</option><option value="prod">prod</option><option value="dev">dev</option></select>
+          <select id="tStatus"><option value="deployed">deployed</option><option value="pending">pending</option><option value="failed">failed</option></select>
+          <button type="submit">Add Release Task</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Record Container / Cost Metric</h3>
+        <form id="metricForm">
+          <input id="mService" placeholder="Service (e.g. ecs-api)" required />
+          <input id="mCpu" type="number" step="0.1" min="0" max="100" placeholder="CPU %" value="42.5" required />
+          <input id="mMem" type="number" step="0.1" min="0" max="100" placeholder="Memory %" value="58.0" required />
+          <input id="mCost" type="number" step="0.01" min="0" placeholder="Daily cost (USD)" value="3.20" required />
+          <button type="submit">Log Metric</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <h3 style="margin-top:0">Release Tasks</h3>
+        <table><thead><tr><th>Title</th><th>Service</th><th>Env</th><th>Status</th></tr></thead><tbody id="tasksBody"></tbody></table>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Cloud Health &amp; Spend</h3>
+        <table><thead><tr><th>Service</th><th>CPU</th><th>Mem</th><th>Cost</th><th>State</th></tr></thead><tbody id="metricsBody"></tbody></table>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    async function refresh() {
+      const [ov, tasks, metrics] = await Promise.all([
+        fetch('/api/v1/overview').then(r => r.json()),
+        fetch('/api/v1/tasks').then(r => r.json()),
+        fetch('/api/v1/metrics').then(r => r.json())
+      ]);
+      document.getElementById('total').textContent = ov.total_tasks;
+      document.getElementById('deployed').textContent = ov.deployed_tasks;
+      document.getElementById('crit').textContent = ov.critical_alerts;
+      document.getElementById('cost').textContent = `$${Number(ov.latest_cost_usd).toFixed(2)}`;
+      document.getElementById('tasksBody').innerHTML = tasks.map(t => `<tr><td>${t.title}</td><td>${t.service}</td><td>${t.environment}</td><td><span class="pill ${t.status}">${t.status}</span></td></tr>`).join('');
+      document.getElementById('metricsBody').innerHTML = metrics.map(m => `<tr><td>${m.service}</td><td>${m.cpu_pct}%</td><td>${m.memory_pct}%</td><td>$${m.daily_cost_usd.toFixed(2)}</td><td><span class="pill ${m.alert_status}">${m.alert_status}</span></td></tr>`).join('');
+    }
+    document.getElementById('taskForm').onsubmit = async (e) => {
+      e.preventDefault();
+      await fetch('/api/v1/tasks', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: tTitle.value, service: tService.value, version: tVersion.value, environment: tEnv.value, status: tStatus.value })
+      });
+      e.target.reset(); refresh();
+    };
+    document.getElementById('metricForm').onsubmit = async (e) => {
+      e.preventDefault();
+      await fetch('/api/v1/metrics', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ service: mService.value, cpu_pct: Number(mCpu.value), memory_pct: Number(mMem.value), daily_cost_usd: Number(mCost.value) })
+      });
+      refresh();
+    };
+    refresh();
+  </script>
+</body>
+</html>
